@@ -1,0 +1,36 @@
+.container {
+  max-width: 800px;
+  margin: 60px auto;
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.title {
+  font-size: 36px;
+  color: #212529;
+  margin-bottom: 16px;
+}
+
+.description {
+  font-size: 18px;
+  color: #6c757d;
+  margin-bottom: 40px;
+}
+
+.navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  align-items: center;
+}
+
+.link {
+  font-size: 20px;
+  padding: 12px 24px;
+  border-radius: 4px;
+  transition: background-color 0.2s ease;
+}
+
+.link:hover {
+  background-color: #e9ecef;
+}

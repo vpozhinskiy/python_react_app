@@ -1,48 +1,64 @@
 # Python React Application
 
-Full-stack web application with Django backend, React frontend, PostgreSQL database, and Nginx reverse proxy.
+Full-stack web application with Django backend, React frontend, PostgreSQL database, and Nginx reverse proxy. All services run in Docker containers with hot-reload enabled for development.
 
 ## Tech Stack
 
 - **Backend**: Django 5.2 + Django REST Framework
-- **Frontend**: React
+- **Frontend**: React with TypeScript, CRACO
 - **Database**: PostgreSQL 16
-- **Web Server**: Nginx
+- **Web Server**: Nginx (reverse proxy)
 - **Containerization**: Docker + Docker Compose
 
 ## Architecture
 
 ```
-Client → Nginx (Reverse Proxy) → Django Backend
-                                → React Frontend
+Client → Nginx (Port 80) → Backend (Port 8000)
+                         → Frontend (Port 3000 - dev only)
 
-Backend ← → PostgreSQL Database
+Backend ↔ PostgreSQL (Port 5432, isolated network)
 ```
 
 ### Network Isolation
 
 - **backend_network**: PostgreSQL ↔ Backend (isolated from external access)
-- **frontend_network**: Nginx ↔ Backend (public-facing)
+- **frontend_network**: Nginx ↔ Backend, Frontend (public-facing)
 
 ## Project Structure
 
 ```
 python_react_app/
 ├── backend/                 # Django application
-│   ├── Dockerfile          # Multi-stage build with non-root user
-│   ├── entrypoint.sh       # Database initialization & migrations
-│   ├── requirements.txt    # Python dependencies
-│   └── .dockerignore
-├── frontend/               # React application
-│   ├── Dockerfile          # Build-only container
-│   └── .dockerignore
+│   ├── apps/
+│   │   └── submissions/     # Main app (models, views, services, repositories)
+│   ├── config/              # Django settings, urls, wsgi/asgi
+│   ├── health/              # Health check endpoint
+│   ├── tests/               # pytest tests (unit, integration, api)
+│   │   ├── unit/
+│   │   ├── integration/
+│   │   └── api/
+│   ├── Dockerfile
+│   ├── entrypoint.sh
+│   ├── requirements.txt
+│   └── requirements-dev.txt
+├── frontend/               # React TypeScript application
+│   ├── src/
+│   │   ├── api/            # API client (Axios)
+│   │   ├── components/     # Reusable UI components
+│   │   ├── pages/          # Page components (Home, Submission, History)
+│   │   ├── features/       # Feature-specific logic
+│   │   ├── hooks/          # Custom React hooks
+│   │   ├── types/          # TypeScript type definitions
+│   │   ├── utils/          # Utility functions
+│   │   └── styles/         # Global styles
+│   ├── Dockerfile
+│   └── craco.config.js
 ├── nginx/                  # Reverse proxy configuration
 │   ├── Dockerfile
-│   └── nginx.conf          # Security headers, rate limiting, gzip
-├── docker-compose.yml      # Service orchestration
-├── .env.example            # Environment variables template
-├── .gitignore
-├── Makefile               # Convenience commands
+│   └── nginx.conf
+├── docker-compose.yml
+├── .env.example
+├── Makefile
 └── README.md
 ```
 
@@ -83,7 +99,8 @@ make ps
 
 ### 3. Access the Application
 
-- **Frontend**: http://localhost
+- **Frontend (via Nginx)**: http://localhost
+- **Frontend (direct dev server)**: http://localhost:3000
 - **Backend API**: http://localhost/api/
 - **Admin Panel**: http://localhost/admin/ (after creating superuser)
 
@@ -93,29 +110,46 @@ make ps
 make createsuperuser
 ```
 
+## API Endpoints
+
+- `POST /api/submit` - Submit form data (`{date, first_name, last_name}`)
+- `GET /api/history` - Get submission history
+- `GET /health/` - Backend health check
+
 ## Available Commands
 
 ```bash
 make help              # Show all available commands
 make build             # Build Docker images
-make up                # Start services in background
+make up                # Start services
 make down              # Stop services
 make restart           # Restart all services
 make logs              # View logs from all services
 make logs-backend      # View backend logs only
 make logs-nginx        # View nginx logs only
+make logs-postgres     # View postgres logs only
 make clean             # Stop and remove containers & volumes
+make rebuild           # Rebuild from scratch (no cache)
 make migrate           # Run database migrations
 make makemigrations    # Create new migrations
 make shell             # Open Django shell
 make createsuperuser   # Create Django admin user
-make test              # Run backend tests
 make ps                # Show running containers
 make health            # Check service health status
-make rebuild           # Rebuild from scratch (no cache)
 make exec-backend      # Open bash in backend container
 make exec-nginx        # Open shell in nginx container
 make exec-postgres     # Open PostgreSQL CLI
+```
+
+### Testing Commands
+
+```bash
+make test              # Run all tests
+make test-unit         # Run unit tests only
+make test-integration  # Run integration tests only
+make test-api          # Run API tests only
+make test-coverage     # Run tests with coverage report
+make test-fast         # Run tests in parallel
 ```
 
 ## Service Configuration
@@ -130,18 +164,17 @@ All services include health checks:
 
 ### Restart Policies
 
-- **PostgreSQL**: `unless-stopped` (always restart except manual stop)
-- **Backend**: `on-failure:3` (restart up to 3 times on failure)
+- **PostgreSQL**: `unless-stopped`
+- **Backend**: `on-failure:3`
 - **Nginx**: `unless-stopped`
 
 ### Security Features
 
 #### Docker Security
 
-- Multi-stage builds to minimize image size
 - Non-root users in all containers
-- Read-only volume mounts where possible
 - Network isolation between services
+- Read-only volume mounts where possible
 
 #### Nginx Security
 
@@ -153,122 +186,110 @@ All services include health checks:
 ### Volumes
 
 - `postgres_data`: Database persistence
-- `static_files`: Django static files (CSS, JS, admin)
+- `static_files`: Django static files
 - `media_files`: User-uploaded files
 - `frontend_build`: React production build
 
 ## Development
 
+### Hot Reload
+
+Both backend and frontend support hot-reload in development:
+
+- **Backend**: Django runserver with source code mounted (`./backend:/app`)
+- **Frontend**: React dev server with polling enabled (`WATCHPACK_POLLING`, `CHOKIDAR_USEPOLLING`)
+
+Code changes are reflected automatically without rebuilding containers.
+
 ### Backend Development
 
 ```bash
-# Access Django shell
-make shell
-
-# Run migrations
-make migrate
-
-# Create migrations after model changes
-make makemigrations
-
-# Run tests
-make test
-
-# Access backend container
-make exec-backend
+make shell             # Access Django shell
+make migrate           # Run migrations
+make makemigrations    # Create migrations after model changes
+make test              # Run tests
+make exec-backend      # Access backend container
 ```
 
 ### Frontend Development
 
-Frontend is built during container startup. To rebuild:
-
 ```bash
-docker-compose restart frontend nginx
+# Frontend runs automatically with hot-reload on port 3000
+# To restart:
+docker-compose restart frontend
 ```
 
 ### Database Access
 
 ```bash
-# PostgreSQL CLI
 make exec-postgres
-
-# Or manually
+# Or manually:
 docker-compose exec postgres psql -U app_user -d app_db
 ```
+
+## Environment Variables
+
+Required in `.env` (copy from `.env.example`):
+
+| Variable | Description | Default |
+|---|---|---|
+| `POSTGRES_DB` | Database name | `app_db` |
+| `POSTGRES_USER` | Database user | `app_user` |
+| `POSTGRES_PASSWORD` | Database password | `change_me_in_production` |
+| `DB_HOST` | Database host | `postgres` |
+| `DB_PORT` | Database port | `5432` |
+| `DJANGO_SECRET_KEY` | Django secret key | (must change) |
+| `DJANGO_DEBUG` | Debug mode | `True` |
+| `DJANGO_ALLOWED_HOSTS` | Allowed hosts | `localhost,127.0.0.1` |
+| `APP_ENV` | Environment | `development` |
 
 ## Troubleshooting
 
 ### Services won't start
 
 ```bash
-# Check logs
 make logs
-
-# Check specific service
 make logs-backend
-make logs-nginx
-make logs-postgres
-
-# Check health status
 make health
 ```
 
 ### Database connection errors
 
 ```bash
-# Verify PostgreSQL is healthy
 docker-compose ps postgres
-
-# Check backend can reach database
 docker-compose exec backend nc -zv postgres 5432
 ```
 
 ### Nginx 502 errors
 
 ```bash
-# Check backend is running
 docker-compose ps backend
-
-# Check backend health
 curl http://localhost/api/
+```
+
+### Frontend not updating
+
+```bash
+docker-compose logs frontend | grep -i polling
+docker-compose restart frontend
 ```
 
 ### Reset everything
 
 ```bash
-# Stop and remove all containers, volumes, networks
 make clean
-
-# Rebuild from scratch
 make rebuild
 ```
 
 ## Production Deployment
 
-### Before deploying:
+Before deploying:
 
 1. Set strong `POSTGRES_PASSWORD` in `.env`
 2. Generate secure `DJANGO_SECRET_KEY`
 3. Set `DJANGO_DEBUG=False`
-4. Update `DJANGO_ALLOWED_HOSTS` with your domain
-5. Consider adding SSL/TLS termination to Nginx
-6. Set up regular database backups
-7. Configure proper monitoring and logging
-
-### Recommended additions for production:
-
-- SSL certificates (Let's Encrypt)
-- Database backup automation
-- Container registry for images
-- Secrets management (Docker secrets, Vault)
-- Monitoring (Prometheus, Grafana)
-- Log aggregation
-
-## Next Steps
-
-- **Stage 2**: Implement Django backend (API endpoints, models, views)
-- **Stage 3**: Implement React frontend (pages, forms, routing)
-
-## License
-
-[Your License Here]
+4. Set `APP_ENV=production`
+5. Update `DJANGO_ALLOWED_HOSTS` with your domain
+6. Add SSL/TLS termination to Nginx
+7. Set up database backups
+8. Configure monitoring and logging
